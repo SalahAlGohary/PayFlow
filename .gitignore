@@ -4,3 +4,4 @@ obj/
 *.user
 TestResults/
 .claude/settings.local.json
+.claude/
