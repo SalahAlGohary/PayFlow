@@ -1,0 +1,75 @@
+@api = http://localhost:5100
+
+### Authorize a payment (approved)
+POST {{api}}/api/payments
+Content-Type: application/json
+Idempotency-Key: order-1001
+
+{ "merchant": "CoffeeHub", "amount": 4.50, "currency": "EUR", "cardToken": "tok_visa" }
+
+### Same Idempotency-Key again -> same payment, header Idempotent-Replayed: true
+POST {{api}}/api/payments
+Content-Type: application/json
+Idempotency-Key: order-1001
+
+{ "merchant": "CoffeeHub", "amount": 4.50, "currency": "EUR", "cardToken": "tok_visa" }
+
+### Declined by the issuer (business outcome, does NOT count against the breaker)
+POST {{api}}/api/payments
+Content-Type: application/json
+
+{ "merchant": "BookNook", "amount": 120.00, "currency": "EUR", "cardToken": "tok_insufficient_funds" }
+
+### Validation error -> 400
+POST {{api}}/api/payments
+Content-Type: application/json
+
+{ "merchant": "", "amount": -1, "currency": "EURO", "cardToken": "" }
+
+### List payments (optionally ?status=Queued | PendingReconciliation | Approved ...)
+GET {{api}}/api/payments?limit=20
+
+### Payment counts by status
+GET {{api}}/api/payments/stats
+
+### Circuit breaker states
+GET {{api}}/api/circuits
+
+### Circuit transitions
+GET {{api}}/api/circuits/events
+
+### Fault injection: make Primary time out (it still charges the card!)
+PUT {{api}}/api/simulators/Primary/settings
+Content-Type: application/json
+
+{ "mode": "Slow" }
+
+### Fault injection: Primary returns 503
+PUT {{api}}/api/simulators/Primary/settings
+Content-Type: application/json
+
+{ "mode": "Down" }
+
+### Fault injection: Secondary fails 50% of requests
+PUT {{api}}/api/simulators/Secondary/settings
+Content-Type: application/json
+
+{ "mode": "Flaky", "flakyFailureRate": 0.5 }
+
+### Back to healthy
+PUT {{api}}/api/simulators/Primary/settings
+Content-Type: application/json
+
+{ "mode": "Healthy" }
+
+### Operator: force Primary out of rotation (planned maintenance)
+POST {{api}}/api/circuits/Primary/isolate
+
+### Operator: put it back
+POST {{api}}/api/circuits/Primary/reset
+
+### Simulator stats
+GET {{api}}/api/simulators
+
+### Reset everything
+POST {{api}}/api/demo/reset

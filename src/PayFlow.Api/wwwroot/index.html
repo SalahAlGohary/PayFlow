@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PayFlow · Circuit Breaker Lab</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f7f9; --panel: #ffffff; --ink: #15171a; --muted: #6b7280; --line: #e5e7eb;
+    --green: #15803d; --green-bg: #dcfce7; --red: #b91c1c; --red-bg: #fee2e2;
+    --amber: #b45309; --amber-bg: #fef3c7; --violet: #6d28d9; --violet-bg: #ede9fe;
+    --blue: #1d4ed8; --blue-bg: #dbeafe; --gray-bg: #f3f4f6; --accent: #111827;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0e1014; --panel: #171a20; --ink: #e8eaed; --muted: #9aa0a9; --line: #2a2f38;
+      --green: #4ade80; --green-bg: #12301d; --red: #f87171; --red-bg: #3a1515;
+      --amber: #fbbf24; --amber-bg: #3a2a0c; --violet: #a78bfa; --violet-bg: #2a1f45;
+      --blue: #93c5fd; --blue-bg: #172a4a; --gray-bg: #23272f; --accent: #e8eaed;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; padding: 16px 24px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 17px; margin: 0; font-weight: 650; }
+  header .sub { color: var(--muted); }
+  header .spacer { flex: 1; }
+  main { padding: 20px 24px 40px; display: grid; gap: 16px; max-width: 1500px; margin: 0 auto; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 12px; font-weight: 600; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  button, select { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--ink); padding: 6px 12px; border-radius: 7px; cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  button.primary { background: var(--accent); color: var(--panel); border-color: var(--accent); }
+  button.on { background: var(--green-bg); color: var(--green); border-color: var(--green); }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; }
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .s-Closed, .s-Approved { background: var(--green-bg); color: var(--green); }
+  .s-Open, .s-PendingReconciliation { background: var(--red-bg); color: var(--red); }
+  .s-HalfOpen, .s-Declined { background: var(--amber-bg); color: var(--amber); }
+  .s-Isolated, .s-Queued { background: var(--violet-bg); color: var(--violet); }
+  .s-Disabled, .s-Failed, .s-Processing { background: var(--gray-bg); color: var(--muted); }
+  .acq-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .acq-head h3 { margin: 0; font-size: 18px; }
+  .acq-head .prio { color: var(--muted); font-size: 12px; }
+  .state { font-size: 15px; padding: 4px 14px; }
+  .meter { position: relative; height: 10px; background: var(--gray-bg); border-radius: 5px; overflow: hidden; margin: 6px 0 4px; }
+  .meter > div { height: 100%; background: var(--red); transition: width .3s; }
+  .meter .threshold { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--ink); opacity: .6; }
+  .kv { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0; }
+  .kv div { background: var(--gray-bg); border-radius: 7px; padding: 6px 8px; }
+  .kv b { display: block; font-size: 16px; font-variant-numeric: tabular-nums; }
+  .kv span { font-size: 11px; color: var(--muted); }
+  .reason { color: var(--muted); font-size: 12px; min-height: 18px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; border-right: 1px solid var(--line); }
+  .seg button:last-child { border-right: 0; }
+  .seg button.active.m-Healthy { background: var(--green-bg); color: var(--green); }
+  .seg button.active.m-Slow { background: var(--amber-bg); color: var(--amber); }
+  .seg button.active.m-Down { background: var(--red-bg); color: var(--red); }
+  .seg button.active.m-Flaky { background: var(--violet-bg); color: var(--violet); }
+  .sim { border-top: 1px dashed var(--line); margin-top: 12px; padding-top: 12px; }
+  .sim .label { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  .stats { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; }
+  .stat { border-radius: 9px; padding: 10px 12px; }
+  .stat b { display: block; font-size: 24px; font-variant-numeric: tabular-nums; }
+  .stat span { font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; color: var(--muted); font-weight: 600; font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .mono { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 12px; }
+  .route { color: var(--muted); font-size: 12px; }
+  .route .hop { white-space: nowrap; }
+  .scroll { max-height: 460px; overflow: auto; }
+  .layout { display: grid; grid-template-columns: 1.7fr 1fr; gap: 16px; }
+  .muted { color: var(--muted); }
+  .offline { color: var(--red); font-weight: 600; }
+  @media (max-width: 1100px) { .layout { grid-template-columns: 1fr; } .stats { grid-template-columns: repeat(3, 1fr); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>PayFlow · Circuit Breaker Lab</h1>
+  <span class="sub" id="mode"></span>
+  <span class="spacer"></span>
+  <a href="/openapi/v1.json" class="muted" target="_blank">OpenAPI</a>
+  <button id="reset">Reset demo</button>
+</header>
+
+<main>
+  <section class="panel">
+    <h2>Checkout traffic</h2>
+    <div class="row">
+      <label>Card
+        <select id="token">
+          <option value="mixed">Mixed (90% good, 10% declines)</option>
+          <option value="tok_visa">tok_visa (approves)</option>
+          <option value="tok_insufficient_funds">tok_insufficient_funds (51)</option>
+          <option value="tok_do_not_honor">tok_do_not_honor (05)</option>
+          <option value="tok_stolen_card">tok_stolen_card (43)</option>
+        </select>
+      </label>
+      <button class="primary" id="send1">Send 1 payment</button>
+      <button id="send10">Send 10</button>
+      <span class="muted">|</span>
+      <button id="traffic">Start auto traffic</button>
+      <select id="rate">
+        <option value="1">1 / s</option>
+        <option value="3" selected>3 / s</option>
+        <option value="5">5 / s</option>
+        <option value="10">10 / s</option>
+      </select>
+      <span class="muted" id="inflight"></span>
+    </div>
+  </section>
+
+  <section class="grid2" id="acquirers"></section>
+
+  <section class="stats" id="stats"></section>
+
+  <section class="layout">
+    <div class="panel">
+      <h2>Recent payments</h2>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>Time</th><th>Payment</th><th>Merchant</th><th class="num">Amount</th><th>Status</th><th>Route (attempts)</th></tr></thead>
+          <tbody id="payments"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>Circuit events</h2>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>Time</th><th>Circuit</th><th>Transition</th></tr></thead>
+          <tbody id="events"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const time = iso => new Date(iso).toLocaleTimeString([], { hour12: false });
+const stateLabel = s => s === 'HalfOpen' ? 'HALF-OPEN' : s.toUpperCase();
+const statusLabel = s => s === 'PendingReconciliation' ? 'Pending recon' : s;
+const merchants = ['CoffeeHub', 'MetroRail', 'BookNook', 'GroceryGo', 'StreamFlix', 'FuelUp', 'PharmaPlus'];
+let inFlight = 0, trafficTimer = null;
+
+function pickToken() {
+  const v = $('token').value;
+  if (v !== 'mixed') return v;
+  const r = Math.random();
+  return r < 0.9 ? 'tok_visa' : r < 0.95 ? 'tok_insufficient_funds' : 'tok_do_not_honor';
+}
+
+async function sendPayment() {
+  inFlight++; showInFlight();
+  try {
+    await fetch('/api/payments', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+      body: JSON.stringify({
+        merchant: merchants[Math.floor(Math.random() * merchants.length)],
+        amount: Math.round((5 + Math.random() * 195) * 100) / 100,
+        currency: 'EUR',
+        cardToken: pickToken()
+      })
+    });
+  } finally { inFlight--; showInFlight(); }
+}
+const showInFlight = () => $('inflight').textContent = inFlight ? `${inFlight} in flight` : '';
+
+function setTraffic(on) {
+  clearInterval(trafficTimer); trafficTimer = null;
+  if (on) trafficTimer = setInterval(sendPayment, 1000 / Number($('rate').value));
+  $('traffic').textContent = on ? 'Stop auto traffic' : 'Start auto traffic';
+  $('traffic').classList.toggle('on', on);
+}
+
+async function post(url, body, method = 'POST') {
+  await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  refresh();
+}
+
+function renderAcquirer(c, sim) {
+  const pct = Math.round(c.failureRate * 100);
+  const mode = sim?.stats?.settings?.mode;
+  const st = sim?.stats;
+  const retry = c.retryAfterSeconds != null && c.state === 'Open' ? ` · trial call in ${c.retryAfterSeconds.toFixed(1)}s` : '';
+  const modes = ['Healthy', 'Slow', 'Down', 'Flaky'].map(m =>
+    `<button class="m-${m} ${m === mode ? 'active' : ''}" data-sim="${esc(c.name)}" data-mode="${m}">${m}</button>`).join('');
+  return `
+  <div class="panel">
+    <div class="acq-head">
+      <h3>${esc(c.name)}</h3><span class="prio">priority ${c.priority} · timeout ${c.settings.timeoutMs} ms</span>
+      <span style="flex:1"></span>
+      <span class="pill state s-${c.state}">${stateLabel(c.state)}</span>
+    </div>
+    <div class="row muted" style="justify-content:space-between;font-size:12px">
+      <span>Failure rate (last ${c.callsInWindow}/${c.settings.samplingWindowSize} calls): <b style="color:var(--ink)">${pct}%</b>${retry}</span>
+      <span>trips at ${Math.round(c.settings.failureRateThreshold * 100)}% · min ${c.settings.minimumThroughput} calls · break ${c.settings.breakDurationSeconds}s</span>
+    </div>
+    <div class="meter"><div style="width:${pct}%"></div><span class="threshold" style="left:${c.settings.failureRateThreshold * 100}%"></span></div>
+    <div class="kv">
+      <div><b>${c.totalCalls}</b><span>calls let through</span></div>
+      <div><b>${c.totalFailures}</b><span>failures</span></div>
+      <div><b>${c.rejectedCalls}</b><span>fast-failed (not sent)</span></div>
+      <div><b>${c.failuresInWindow}</b><span>failures in window</span></div>
+    </div>
+    <div class="reason">${esc(c.lastReason ?? '')}</div>
+    <div class="row" style="margin-top:8px">
+      <button data-circuit="${esc(c.name)}" data-op="isolate">Isolate (force open)</button>
+      <button data-circuit="${esc(c.name)}" data-op="reset">Reset circuit</button>
+    </div>
+    <div class="sim">
+      <div class="label">Acquirer simulator ${sim?.reachable ? '' : '<span class="offline">· OFFLINE (start it!)</span>'}</div>
+      <div class="row">
+        <div class="seg">${modes}</div>
+        ${st ? `<span class="muted" style="font-size:12px">received ${st.received} · approved ${st.approved} · declined ${st.declined} · 503s ${st.rejected503} · slow ${st.slowResponses} · lookups ${st.lookups}</span>` : ''}
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderRoute(p) {
+  return p.attempts.map(a => `<span class="hop"><b>${esc(a.acquirer)}</b>: ${esc(a.result)} <span class="muted">(${Math.round(a.elapsedMs)} ms)</span></span>`).join('<br>');
+}
+
+async function refresh() {
+  let d;
+  try { d = await (await fetch('/api/dashboard')).json(); } catch { $('mode').textContent = 'API unreachable'; return; }
+
+  $('mode').innerHTML = d.breakersEnabled ? 'circuit breakers <b>enabled</b>' : '<span class="offline">circuit breakers DISABLED</span>';
+  $('acquirers').innerHTML = d.circuits.map(c => renderAcquirer(c, d.simulators.find(s => s.acquirer === c.name))).join('');
+
+  const order = [['Approved', 'Approved'], ['Declined', 'Declined (business)'], ['Queued', 'Queued (store & forward)'],
+                 ['PendingReconciliation', 'Pending reconciliation'], ['Failed', 'Failed'], ['Processing', 'Processing']];
+  $('stats').innerHTML = order.map(([k, label]) => `<div class="stat s-${k}"><b>${d.stats[k] ?? 0}</b><span>${label}</span></div>`).join('');
+
+  $('payments').innerHTML = d.recentPayments.map(p => `
+    <tr title="${esc(p.statusDetail ?? '')}">
+      <td class="mono">${time(p.createdAt)}</td>
+      <td class="mono">${esc(p.id)}</td>
+      <td>${esc(p.merchant)}</td>
+      <td class="num">${p.amount.toFixed(2)} ${esc(p.currency)}</td>
+      <td><span class="pill s-${p.status}">${statusLabel(p.status)}</span>${p.retryCount ? ` <span class="muted">retry ${p.retryCount}</span>` : ''}</td>
+      <td class="route">${renderRoute(p)}</td>
+    </tr>`).join('') || '<tr><td colspan="6" class="muted">No payments yet. Send one above.</td></tr>';
+
+  $('events').innerHTML = d.events.map(e => `
+    <tr>
+      <td class="mono">${time(e.at)}</td>
+      <td><b>${esc(e.circuit)}</b></td>
+      <td><span class="pill s-${e.from}">${stateLabel(e.from)}</span> → <span class="pill s-${e.to}">${stateLabel(e.to)}</span>
+          <div class="route">${esc(e.reason)}</div></td>
+    </tr>`).join('') || '<tr><td colspan="3" class="muted">No transitions yet.</td></tr>';
+}
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.sim) post(`/api/simulators/${encodeURIComponent(b.dataset.sim)}/settings`, { mode: b.dataset.mode }, 'PUT');
+  if (b.dataset.circuit) post(`/api/circuits/${encodeURIComponent(b.dataset.circuit)}/${b.dataset.op}`);
+});
+$('send1').onclick = sendPayment;
+$('send10').onclick = () => { for (let i = 0; i < 10; i++) setTimeout(sendPayment, i * 120); };
+$('traffic').onclick = () => setTraffic(!trafficTimer);
+$('rate').onchange = () => { if (trafficTimer) setTraffic(true); };
+$('reset').onclick = () => { setTraffic(false); post('/api/demo/reset'); };
+
+refresh();
+setInterval(refresh, 1000);
+</script>
+</body>
+</html>

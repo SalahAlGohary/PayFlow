@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/PayFlow.AcquirerSimulator/PayFlow.AcquirerSimulator.csproj" />
+    <Project Path="src/PayFlow.Api/PayFlow.Api.csproj" />
+    <Project Path="src/PayFlow.ConsoleDemo/PayFlow.ConsoleDemo.csproj" />
+    <Project Path="src/PayFlow.Contracts/PayFlow.Contracts.csproj" />
+    <Project Path="src/PayFlow.Resilience/PayFlow.Resilience.csproj" />
+    <Project Path="src/PayFlow.TrafficSimulator/PayFlow.TrafficSimulator.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PayFlow.Tests/PayFlow.Tests.csproj" />
+  </Folder>
+</Solution>
